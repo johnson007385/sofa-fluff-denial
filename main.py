@@ -31,11 +31,15 @@ def jpeg_dimensions(data):
             raise ValueError("corrupt JPEG segment at offset %d" % pos)
         marker = data[pos + 1]
         if marker in (0xC0, 0xC1, 0xC2):  # SOF0 / SOF1 / SOF2
+            if pos + 9 > len(data):
+                raise ValueError("truncated JPEG start-of-frame segment")
             height, width = struct.unpack(">HH", data[pos + 5 : pos + 9])
             return width, height
         if marker == 0xD9 or marker == 0xDA:  # EOI / SOS before any SOF
             break
         length = struct.unpack(">H", data[pos + 2 : pos + 4])[0]
+        if length < 2 or pos + 2 + length > len(data):
+            raise ValueError("corrupt JPEG segment length at offset %d" % pos)
         pos += 2 + length
     raise ValueError("no JPEG start-of-frame segment found")
 
@@ -45,6 +49,10 @@ def load_asset():
     path = os.path.join(here, "assets", "entry.jpg")
     with open(path, "rb") as handle:
         data = handle.read()
+    # Gate checks, in order: non-empty, size cap, JPEG frame size, EOI.
+    # Failing any of them must abort before anything is written.
+    if not data:
+        raise ValueError("asset is empty")
     if len(data) > MAX_BYTES:
         raise ValueError("asset is %d bytes, over the 1 MiB cap" % len(data))
     dims = jpeg_dimensions(data)
